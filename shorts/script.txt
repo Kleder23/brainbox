@@ -1,0 +1,90 @@
+/**
+ * Brainbox: zet automatisch de juiste omslag op elke YouTube Short.
+ *
+ * Draait gratis in je eigen Google-account en werkt ook als je pc uit staat.
+ * Kies één keer "start" in de balk bovenaan en klik op Uitvoeren (Run). Daarna kijkt het script elk uur zelf.
+ * Het verandert alleen de omslag van je video's. Titels, teksten en video's blijven zoals ze zijn.
+ * Stoppen: kies "stop" in de balk bovenaan en klik op Uitvoeren (Run).
+ */
+const ONLINE = 'https://kleder23.github.io/brainbox/shorts/';
+const MAX_PER_KEER = 10;
+
+function start() {
+  const kanaal = zoekKanaal_();
+  stop();
+  ScriptApp.newTrigger('omslagen').timeBased().everyHours(1).create();
+  console.log('Kanaal gevonden: ' + kanaal.snippet.title + '. Het script kijkt vanaf nu elk uur.');
+  omslagen();
+}
+
+function stop() {
+  ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
+}
+
+function omslagen() {
+  const kanaal = zoekKanaal_();
+  const lijst = JSON.parse(UrlFetchApp.fetch(ONLINE + 'covers.json').getContentText());
+  const bekend = {};
+  lijst.forEach(o => o.k.forEach(k => { bekend[k] = o; }));
+
+  const gedaan = PropertiesService.getScriptProperties();
+  const af = gedaan.getProperties();
+  const taken = [];
+  let pagina = '';
+  for (let i = 0; i < 4; i++) { // de nieuwste 200 video's
+    const vraag = { playlistId: kanaal.contentDetails.relatedPlaylists.uploads, maxResults: 50 };
+    if (pagina) vraag.pageToken = pagina;
+    const r = YouTube.PlaylistItems.list('snippet', vraag);
+    (r.items || []).forEach(v => {
+      const id = v.snippet.resourceId.videoId;
+      const o = bekend[norm(v.snippet.title)] || bekend[norm((v.snippet.description || '').split('\n')[0])];
+      if (o && af[id] !== o.nr + ':' + o.v) taken.push({ id: id, titel: v.snippet.title, omslag: o });
+    });
+    pagina = r.nextPageToken;
+    if (!pagina) break;
+  }
+  if (!taken.length) { console.log('Alles is bij: elke bekende video heeft zijn omslag.'); return; }
+
+  // Alleen video's die YouTube helemaal heeft verwerkt; de rest komt het volgende uur aan de beurt.
+  const klaar = {};
+  for (let i = 0; i < taken.length; i += 50) {
+    const r = YouTube.Videos.list('status', { id: taken.slice(i, i + 50).map(t => t.id).join(',') });
+    (r.items || []).forEach(v => { klaar[v.id] = v.status.uploadStatus === 'processed'; });
+  }
+
+  let gezet = 0, mislukt = 0;
+  for (const t of taken.filter(t => klaar[t.id]).slice(0, MAX_PER_KEER)) {
+    try {
+      const beeld = UrlFetchApp.fetch(ONLINE + t.omslag.nr + '.jpg?v=' + t.omslag.v).getBlob().setContentType('image/jpeg');
+      YouTube.Thumbnails.set(t.id, beeld);
+      gedaan.setProperty(t.id, t.omslag.nr + ':' + t.omslag.v);
+      gezet++;
+      console.log('Omslag gezet: ' + t.titel);
+    } catch (e) {
+      mislukt++;
+      console.log('Niet gelukt bij "' + t.titel + '": ' + e.message);
+      if (/quota|too many|rate|429/i.test(e.message)) {
+        console.log('YouTube laat vandaag niet meer omslagen toe. Het script probeert het later vanzelf opnieuw.');
+        break;
+      }
+      if (mislukt === 2) throw new Error('Twee omslagen achter elkaar niet gelukt. Stuur de regels hierboven naar Claude.');
+    }
+  }
+  console.log('Klaar: ' + gezet + ' omslag(en) gezet, nog ' + (taken.length - gezet) + ' te gaan.');
+}
+
+/** Stopt als dit account niet bij het Brainbox-kanaal hoort, zodat er nooit iets op een ander kanaal verandert. */
+function zoekKanaal_() {
+  const r = YouTube.Channels.list('snippet,contentDetails', { mine: true });
+  const k = (r.items || [])[0];
+  const naam = k ? k.snippet.title + ' ' + (k.snippet.customUrl || '') : 'geen kanaal';
+  if (!/brainbox/i.test(naam)) {
+    throw new Error('Dit account opent "' + naam + '" en niet het Brainbox-kanaal. Er is niets veranderd. Stuur deze melding naar Claude.');
+  }
+  return k;
+}
+
+/** Zelfde regel als norm() in publiceer.py: kleine letters, hashtags weg, alleen a-z en 0-9. */
+function norm(s) {
+  return s.toLowerCase().normalize('NFKD').replace(/#[\p{L}\p{M}\p{N}_]+/gu, '').replace(/[^a-z0-9]/g, '');
+}

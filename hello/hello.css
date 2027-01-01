@@ -1,0 +1,8 @@
+/* Aanvulling op seo.css voor de kennismakingspagina */
+h1{margin-top:14px}.cta{padding:15px 26px}
+.shots{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;margin:34px 0 10px}
+figure{margin:0}.shots img{display:block;width:100%;height:auto;border:1px solid #dcdce6;border-radius:22px;background:#fff}
+figcaption{font-size:15px;line-height:1.45;margin-top:12px}figcaption strong{display:block;font-size:17px}
+/* Telefoon: schermen naast elkaar om te vegen; het volgende scherm piept in beeld */
+@media (max-width:640px){.shots{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;margin:26px -20px 6px;padding:0 20px 8px;scroll-padding:0 20px}figure{flex:0 0 68%;scroll-snap-align:start}}
+@media (prefers-color-scheme:dark){.shots img{border-color:#2c2c36}}
